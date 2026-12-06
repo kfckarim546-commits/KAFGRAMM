@@ -1,0 +1,51 @@
+name: Build Kafgram APK
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - name: Get this repository (the patch)
+        uses: actions/checkout@v4
+        with:
+          path: kaf
+
+      - name: Get Telegram for Android source
+        run: |
+          git init telegram
+          cd telegram
+          git remote add origin https://github.com/DrKLO/Telegram.git
+          git fetch --depth 1 origin 7606ec2c479e52973bb7f6bee76ce30dfa925370
+          git checkout FETCH_HEAD
+          git submodule update --init --recursive --depth=1
+
+      - name: Apply the Kafgram patch
+        working-directory: telegram
+        run: |
+          git apply ../kaf/Kafgram.patch
+          find . -name google-services.json -exec sed -i 's/org\.telegram\.messenger/org.kafgram.messenger/g' {} +
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Android SDK and NDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+
+      - name: Build APK
+        working-directory: telegram
+        run: |
+          chmod +x gradlew
+          ./gradlew :TMessagesProj_AppStandalone:assembleAfatStandalone --stacktrace
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Kafgram-apk
+          path: telegram/TMessagesProj_AppStandalone/build/outputs/apk/**/*.apk
